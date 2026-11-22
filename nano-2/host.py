@@ -1,8 +1,12 @@
 import time
 import logging
 import threading
+import sys
 from datetime import datetime
+
 import hid
+
+
 
 #===============================================================================
 # Logging config
@@ -14,16 +18,16 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 
-# Suppress overly verbose library loggers if needed
-# logging.getLogger("hid").setLevel(logging.WARNING)
-
 logger = logging.getLogger(__name__)
 
+
+
 #===============================================================================
-# Device Config
+# Device config
 #===============================================================================
 
 KEYBOARD = {
+    "name": "Keyboard",
     "vendor_id": 0x4653,
     "product_id": 0x0001,
     "usage_page": 0xFF60,
@@ -32,6 +36,7 @@ KEYBOARD = {
 }
 
 TRACKBALL = {
+    "name": "Trackball",
     "vendor_id": 0x5043,
     "product_id": 0x4CE5,
     "usage_page": 0xFF60,
@@ -39,16 +44,27 @@ TRACKBALL = {
     "report_length": 32,
 }
 
+
+
 #===============================================================================
-# Utils
+# Runtime config
 #===============================================================================
 
 RECONNECT_INTERVAL = 0.5
-TIME_SEND_INTERVAL = 0.2
+ENUMERATION_INTERVAL = 1.0
+
+# HID read timeout. Allows prompt shutdown without busy polling
+READ_TIMEOUT_MS = 100
+
+TIME_SEND_INTERVAL = 10
 
 running = threading.Event()
-last_time_sent = 0
 
+
+
+#===============================================================================
+# Utils
+#===============================================================================
 
 def log_data(prefix, data):
     hexdata = " ".join(f"{b:02X}" for b in data)
@@ -61,6 +77,21 @@ def log_time(prefix, data):
     logger.debug("%s: Time %s", prefix, dec)
 
 
+def make_report(data, length):
+    buf = [0x00] * (length + 1)
+    buf[1:1 + len(data)] = data
+    return bytes(buf)
+
+
+def time_format(dt):
+    return bytes([
+        0x54,
+        dt.hour,
+        dt.minute,
+        dt.second,
+    ])
+
+
 def find_device(cfg):
     for entry in hid.enumerate():
         if (
@@ -70,85 +101,104 @@ def find_device(cfg):
             and entry.get("usage") == cfg["usage"]
         ):
             return entry
+
     return None
 
 
-OPEN_RETRIES = 5
-OPEN_RETRY_DELAY = 0.1
-
-def open_device(cfg):
-    for attempt in range(1, OPEN_RETRIES + 1):
-        info = find_device(cfg)
-        if info is None:
-            return None
-        try:
-            dev = hid.Device(path=info["path"])
-            logger.info("Connected: %s — %s", dev.manufacturer, dev.product)
-            return dev
-        except hid.HIDException as e:
-            if "Permission denied" in str(e) and attempt < OPEN_RETRIES:
-                logger.debug("Permission denied on attempt %d/%d, retrying...",
-                             attempt, OPEN_RETRIES)
-                time.sleep(OPEN_RETRY_DELAY)
-            else:
-                logger.exception("Failed to open device (VID=%s, PID=%s)",
-                                 hex(cfg["vendor_id"]), hex(cfg["product_id"]))
-                return None
-
-
-class ConnectionState:
-    def __init__(self, cfg, name):
-        self.cfg = cfg
-        self.name = name
-        self.next_attempt_at = 0.0
-
-    def poll(self, device):
-        if device is not None:
-            return device
-
-        now = time.time()
-        if now < self.next_attempt_at:
-            return None
-
-        device = open_device(self.cfg)
-        if device is None:
-            self.next_attempt_at = now + RECONNECT_INTERVAL
-        else:
-            self.next_attempt_at = 0.0
-        return device
-
-
-def safe_read(device, length):
-    try:
-        return device.read(length, 0)
-    except Exception:
-        return None
-
-
-def safe_write(device, report):
-    try:
-        device.write(report)
-        return True
-    except Exception:
-        return False
-
-
-def make_report(data, length):
-    buf = [0x00] * (length + 1)
-    buf[1:1 + len(data)] = data
-    return bytes(buf)
-
-
-def handle_disconnect(dev, name):
-    logger.warning("%s disconnected.", name)
-    try:
-        dev.close()
-    except Exception:
-        logger.debug("Exception while closing %s device.", name, exc_info=True)
-    return None
 
 #===============================================================================
-# Processing hooks (currently unused)
+# Device slots
+#===============================================================================
+
+class DeviceSlot:
+    """
+    Manages a single HID device. The slot owns the device handle and provides
+    thread-safe writes. Reader threads are associated with a particular handle,
+    so reconnecting cannot accidentally make an old reader operate on a new handle.
+    """
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.name = cfg["name"]
+
+        self.device = None
+        self.lock = threading.Lock()
+
+    def connected(self):
+        with self.lock:
+            return self.device is not None
+
+    def get_device(self):
+        with self.lock:
+            return self.device
+
+    def attach(self, device):
+        with self.lock:
+            if self.device is not None:
+                return False
+
+            self.device = device
+            return True
+
+    def detach(self, device):
+        """
+        Detach only if the supplied handle is still the current handle.
+        """
+
+        with self.lock:
+            if self.device is not device:
+                return False
+
+            self.device = None
+
+        try:
+            device.close()
+        except Exception:
+            logger.debug("Error closing %s.", self.name, exc_info=True)
+
+        logger.warning("%s disconnected.", self.name)
+        return True
+
+    def write(self, device, report):
+        """
+        Write only if the handle is still current.
+        """
+
+        with self.lock:
+            if self.device is not device:
+                return False
+
+            try:
+                device.write(report)
+                return True
+
+            except Exception:
+                logger.debug(
+                    "Write failed on %s.",
+                    self.name,
+                    exc_info=True,
+                )
+
+                self.device = None
+
+        try:
+            device.close()
+        except Exception:
+            logger.debug("Error closing %s.", self.name, exc_info=True)
+
+        logger.warning("%s disconnected.", self.name)
+        return False
+
+    def close(self):
+        device = self.get_device()
+
+        if device is not None:
+            self.detach(device)
+
+
+
+#===============================================================================
+# Processing hooks
 #===============================================================================
 
 def process_A_to_B(data):
@@ -158,68 +208,212 @@ def process_A_to_B(data):
 def process_B_to_A(data):
     return data
 
+
+
 #===============================================================================
-# Message passing
+# HID reader threads
 #===============================================================================
 
-def time_format(dt):
-    report = [0] * 4
-    report[0] = 0x54
-    report[1] = dt.hour
-    report[2] = dt.minute
-    report[3] = dt.second
-    return bytes(report)
+def reader_loop(source, destination, transform, destination_cfg):
+    """
+    Blocking reader for one device.
 
+    Each device gets its own reader thread, allowing both HID endpoints
+    to receive reports independently.
+    """
+
+    device = source.get_device()
+
+    if device is None:
+        return
+
+    logger.info("%s reader started.", source.name)
+
+    while running.is_set() and source.get_device() is device:
+
+        try:
+            data = device.read(
+                source.cfg["report_length"],
+                READ_TIMEOUT_MS,
+            )
+
+        except Exception:
+            logger.debug(
+                "Read failed on %s.",
+                source.name,
+                exc_info=True,
+            )
+
+            source.detach(device)
+            break
+
+        # Empty reports indicate a timeout, not a disconnect.
+        if not data:
+            continue
+
+        if not destination.connected():
+            continue
+
+        report = make_report(
+            transform(data),
+            destination_cfg["report_length"],
+        )
+
+        destination_device = destination.get_device()
+
+        if destination_device is None:
+            continue
+
+        if destination.write(destination_device, report):
+            log_data(
+                f"{source.name} → {destination.name}",
+                report[1:],
+            )
+
+    logger.debug("%s reader exited.", source.name)
+
+
+
+#===============================================================================
+# Device connection
+#===============================================================================
+
+def connect_device(slot, destination, transform, destination_cfg):
+    """
+    Enumerate and connect a device if its slot is empty.
+    """
+
+    if slot.connected():
+        return
+
+    try:
+        info = find_device(slot.cfg)
+
+    except Exception:
+        logger.debug("HID enumeration failed.", exc_info=True)
+        return
+
+    if info is None:
+        return
+
+    try:
+        device = hid.Device(path=info["path"])
+
+    except Exception:
+        logger.debug(
+            "Failed to open %s.",
+            slot.name,
+            exc_info=True,
+        )
+        return
+
+    if not slot.attach(device):
+        try:
+            device.close()
+        except Exception:
+            pass
+
+        return
+
+    try:
+        logger.info(
+            "Connected: %s — %s",
+            device.manufacturer,
+            device.product,
+        )
+
+    except Exception:
+        logger.info("Connected: %s.", slot.name)
+
+    threading.Thread(
+        target=reader_loop,
+        args=(slot, destination, transform, destination_cfg),
+        daemon=True,
+        name=f"{slot.name}-reader",
+    ).start()
+
+
+
+#===============================================================================
+# Clock synchronisation
+#===============================================================================
+
+def send_time(slot):
+    device = slot.get_device()
+
+    if device is None:
+        return
+
+    report = make_report(
+        time_format(datetime.now()),
+        slot.cfg["report_length"],
+    )
+
+    if slot.write(device, report):
+        log_time("Host → KB", report[1:])
+
+
+
+#===============================================================================
+# Main bridge supervisor
+#===============================================================================
 
 def pass_messages():
-    global last_time_sent
+    slot_a = DeviceSlot(KEYBOARD)
+    slot_b = DeviceSlot(TRACKBALL)
 
-    devA = None
-    devB = None
+    last_time_sent = 0.0
+    next_enumeration = 0.0
 
-    state_a = ConnectionState(KEYBOARD, "Keyboard")
-    state_b = ConnectionState(TRACKBALL, "Trackball")
+    logger.info("Pass-through started.")
 
-    logger.info("Pass-through loop started.")
+    try:
+        while running.is_set():
 
-    while running.is_set():
-        devA = state_a.poll(devA)
-        devB = state_b.poll(devB)
+            now = time.monotonic()
 
-        now = time.time()
-        if abs(now - last_time_sent) >= TIME_SEND_INTERVAL:
-            last_time_sent = now
-            dt = datetime.now()
-            time_report = make_report(time_format(dt), KEYBOARD["report_length"])
-            if devA:
-                if not safe_write(devA, time_report):
-                    devA = handle_disconnect(devA, "Keyboard")
-                else:
-                    log_time("Host → KB", time_report[1:])
+            # Only enumerate periodically when a device is missing.
+            if now >= next_enumeration:
+                if not slot_a.connected():
+                    connect_device(
+                        slot_a,
+                        slot_b,
+                        process_A_to_B,
+                        TRACKBALL,
+                    )
 
-        if devA:
-            dataA = safe_read(devA, KEYBOARD["report_length"])
-            if dataA is None:
-                devA = handle_disconnect(devA, "Keyboard")
-            elif dataA and devB:
-                report = make_report(process_A_to_B(dataA), TRACKBALL["report_length"])
-                if not safe_write(devB, report):
-                    devB = handle_disconnect(devB, "Trackball")
-                else:
-                    log_data("KB → TB", report[1:])
+                if not slot_b.connected():
+                    connect_device(
+                        slot_b,
+                        slot_a,
+                        process_B_to_A,
+                        KEYBOARD,
+                    )
 
-        if devB:
-            dataB = safe_read(devB, TRACKBALL["report_length"])
-            if dataB is None:
-                devB = handle_disconnect(devB, "Trackball")
-            elif dataB and devA:
-                report = make_report(process_B_to_A(dataB), KEYBOARD["report_length"])
-                if not safe_write(devA, report):
-                    devA = handle_disconnect(devA, "Keyboard")
-                else:
-                    log_data("TB → KB", report[1:])
+                next_enumeration = (
+                    time.monotonic() + ENUMERATION_INTERVAL
+                )
 
-        time.sleep(0.001)
+            # Synchronise the keyboard clock.
+            now = time.monotonic()
+
+            if slot_a.connected() and (
+                now - last_time_sent >= TIME_SEND_INTERVAL
+            ):
+                last_time_sent = now
+                send_time(slot_a)
+
+            # Sleep until the next supervisory task.
+            # Reader threads handle incoming reports independently.
+            running.wait(0.01)
+
+    finally:
+        slot_a.close()
+        slot_b.close()
+
+        logger.info("Pass-through stopped.")
+
+
 
 #===============================================================================
 # Tray mode
@@ -232,31 +426,47 @@ def run_tray_mode():
 
     def make_icon(colour):
         img = Image.new("RGB", (64, 64), "black")
-        d = ImageDraw.Draw(img)
-        d.rectangle([16, 16, 48, 48], fill=colour)
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([16, 16, 48, 48], fill=colour)
         return img
 
     ICON_RUNNING = make_icon("white")
     ICON_STOPPED = make_icon("red")
+
+    worker = None
 
     def update_icon(icon, running_flag):
         icon.icon = ICON_RUNNING if running_flag else ICON_STOPPED
         icon.visible = True
 
     def start(icon=None, _=None):
-        if not running.is_set():
-            running.set()
-            threading.Thread(target=pass_messages, daemon=True).start()
-            if icon:
-                update_icon(icon, True)
-            logger.info("Pass-through started.")
+        nonlocal worker
+
+        if running.is_set():
+            return
+
+        running.set()
+
+        worker = threading.Thread(
+            target=pass_messages,
+            daemon=True,
+            name="HID-bridge",
+        )
+
+        worker.start()
+
+        if icon:
+            update_icon(icon, True)
+
+        logger.info("Pass-through started.")
 
     def stop(icon=None, _=None):
-        if running.is_set():
-            running.clear()
-            if icon:
-                update_icon(icon, False)
-            logger.info("Pass-through stopped.")
+        running.clear()
+
+        if icon:
+            update_icon(icon, False)
+
+        logger.info("Pass-through stop requested.")
 
     def exit_app(icon, _):
         running.clear()
@@ -270,16 +480,23 @@ def run_tray_mode():
         item("Exit", exit_app),
     )
 
-    start()
-    icon = pystray.Icon("DevicePassThrough", ICON_RUNNING, "Device Pass-through", menu)
+    icon = pystray.Icon(
+        "DevicePassThrough",
+        ICON_STOPPED,
+        "Device Pass-through",
+        menu,
+    )
+
+    start(icon)
     icon.run()
+
+
 
 #===============================================================================
 # Entry point
 #===============================================================================
 
 if __name__ == "__main__":
-    import sys
 
     has_console = sys.stdout and sys.stdout.isatty()
     silent = "--silent" in sys.argv
@@ -290,10 +507,13 @@ if __name__ == "__main__":
 
     if has_console or silent:
         running.set()
+
         try:
             pass_messages()
+
         except KeyboardInterrupt:
             running.clear()
             logger.info("Interrupted by user.")
+
     else:
         run_tray_mode()
