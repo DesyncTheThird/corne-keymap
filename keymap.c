@@ -53,6 +53,7 @@ enum custom_keycodes {
     SELLINE,
     NAVTABS,
     COMMENT,
+    REDIR,
 
     MUTE,
     MUTE_L,
@@ -207,7 +208,7 @@ enum custom_keycodes {
 
 #define CS_AL1 LT(_TERMINAL,KC_0)
 #define CS_AL2 LT(_EDIT,CS_BSLS)
-#define CS_AL3 LT(_EDIT,KC_NUBS)
+#define CS_AL3 LT(_EDIT,KC_BSLS)
 #define CS_AL4 LT(_EDIT_OVERLAY,KC_0)
 
 // Custom tap-hold keys
@@ -408,11 +409,11 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
     [_TERMINAL] = LAYOUT( //06
       //,-----------------------------------------------------.                    ,-----------------------------------------------------.
-           KC_GRV,   CS_LT, CS_MINS, CS_PLUS,   CS_GT, CS_CONJ,                      CY_ENUM, CS_RCBR, CS_LCBR, CS_TILD, KC_SCLN,  KC_DEL,
+           KC_GRV,   CS_LT,  CS_DLR, CS_EXLM,   CS_GT, CS_CONJ,                      CY_ENUM, CS_RCBR, CS_LCBR, CS_TILD, KC_SCLN,  KC_DEL,
       //|--------+--------+--------+--------+--------+--------|                    |--------+--------+--------+--------+--------+--------|
           OSMLSFT, CS_TILD, CS_ASTR, CS_SLSH,  CS_DOT, CS_DISJ,                      OSLDATA, RS_RPRN, RC_LPRN, RA_CIRC, RG_UNDS, TABRSFT,
       //|--------+--------+--------+--------+--------+--------|                    |--------+--------+--------+--------+--------+--------|
-          CS_LCTL, CS_CIRC, CS_COLN, CS_UNDS, CS_EXLM,  CS_DLR,                      COMMENT, CS_RBRC, CS_LBRC, CS_EXLM, CS_QUES,  KC_ENT,
+          CS_LCTL, CS_CIRC, CS_COLN, CS_UNDS, CS_MINS, CS_QUES,                        REDIR, CS_RBRC, CS_LBRC, CS_EXLM, CS_QUES,  KC_ENT,
       //|--------+--------+--------+--------+--------+--------+--------|  |--------+--------+--------+--------+--------+--------+--------|
                                               _______,  CS_AL3, _______,    _______, _______, _______
                                           //`--------------------------'  `--------------------------'
@@ -4405,6 +4406,13 @@ bool process_record_user(uint16_t keycode, keyrecord_t* record) {
         case COMMENT:
             if (record->event.pressed) {
                 cs_tap_code16(LCTL(KC_SLSH));
+            }
+            update_last_key(KC_NO);
+            break;
+
+        case REDIR:
+            if (record->event.pressed) {
+                send_string("2>&1");
             }
             update_last_key(KC_NO);
             break;

@@ -604,9 +604,9 @@ Symbol layout optimised for (La)TeX editing with many common strings as inward r
 ![Terminal](images/terminal.png?raw=true)
 `Terminal` layer optimised for terminal usage and shell commands.
 
-Home row includes path and globbing syntax symbols, with common regex patterns above and below.
+Home row includes path and globbing syntax symbols (`~/.`, `./*`, `.*`, etc.) with history shortcuts accessible above (`!!`, `$!`, `!*`. `!^` etc.).
 
-Holding `Shift` while pressing `&` or `|` will send the respective symbol twice, i.e. as logical operators, and holding `Ctrl` will add spaces.
+Holding `Shift` while pressing `&` or `|` will send the respective symbol twice, i.e. as logical operators, and holding `Ctrl` will additionally add spaces.
 
 Right hand as above. The `Left Shift` key on this layer additionally sets a one shot shift modifier.
 
