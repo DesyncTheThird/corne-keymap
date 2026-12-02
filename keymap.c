@@ -600,7 +600,7 @@ static misc_key_flags_t misc_key_state = {
     .RT3_active = false,
     .alt_tab_active = false,
     .capsword_active = false,
-    .control_override = true,
+    .control_override = false,
     .data_transient = false,
 };
 
@@ -1447,7 +1447,7 @@ uint16_t get_flow_tap_term(uint16_t keycode, keyrecord_t* record,
             // Shift mod-taps
             case LS_S:
             case RS_H:
-                return 25;
+                return 5;
 
             // Ctrl mod-taps
             case LC_T:
@@ -1596,26 +1596,6 @@ bool get_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t* tap_hold_record,
                       uint16_t other_keycode, keyrecord_t* other_record) {
     char other_key_handedness = chordal_hold_handedness(other_record->event.key);
     switch (tap_hold_keycode) {
-        case LS_S:
-           if (other_key_handedness == 'L') {
-               if (other_record->event.key.row == left_home &&
-                   other_record->event.key.col >= 1 &&
-                   other_record->event.key.col <= 4) {
-                   return false;
-               }
-               return true;
-           }
-           return get_chordal_hold_default(tap_hold_record, other_record);
-        case RS_H:
-           if (other_key_handedness == 'R') {
-               if (other_record->event.key.row == right_home &&
-                   other_record->event.key.col >= 1 &&
-                   other_record->event.key.col <= 4) {
-                   return false;
-               }
-               return true;
-           }
-           return get_chordal_hold_default(tap_hold_record, other_record);
         case LC_T:
            if (other_key_handedness == 'L') {
                if (other_record->event.key.row == left_home &&
@@ -1653,7 +1633,7 @@ bool get_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t* tap_hold_record,
 
         // case CS_AL1:
         case CS_AL2:
-        case CS_AL3:
+        // case CS_AL3:
         case CS_AL4:
 
         case CS_BOOT:
@@ -3883,6 +3863,10 @@ static bool replace_space = false;
 static bool process_punctuation_space(uint16_t keycode, keyrecord_t *record) {
     if (is_last_key(KC_SPC) && (recent_key_state.dynamic || recent_key_state.context)) {
         switch (keycode) {
+            case KC_ESC:
+                tap_code(KC_BSPC);
+                return true;
+
             case CS_RT3:
             case KC_DOT:
             case CS_DOT:
