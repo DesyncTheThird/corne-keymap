@@ -3635,6 +3635,194 @@ static inline void start_sentence(void) {
     update_last_key(KC_SPC);
 }
 
+typedef enum {
+    MAGIC_KEY,
+    MAGIC_STRING,
+    MAGIC_FUNC,
+} magic_kind_t;
+
+typedef void (*magic_send_fn)(const char *);
+typedef void (*magic_func_fn)(void);
+
+typedef struct {
+    magic_kind_t kind;
+    union {
+        uint16_t keycode;
+        struct {
+            magic_send_fn send;
+            const char *text;
+        };
+        magic_func_fn function;
+    };
+} magic_output_t;
+
+typedef struct {
+    uint16_t key;
+    uint8_t count;
+} update_t;
+
+typedef struct {
+    uint16_t prev;
+    magic_output_t output;
+    update_t update;
+} magic_outputs_t;
+
+typedef struct {
+    const magic_outputs_t *rules;
+    size_t len;
+} magic_table_t;
+
+// output kc
+#define MAGIC_KEY_RULE(prev, kc)             { prev, { MAGIC_KEY,    .keycode = (kc) },             { kc, 1 } }
+// output kc, but track as uk
+#define MAGIC_KEY_RULE_AS(prev, kc, uk)      { prev, { MAGIC_KEY,    .keycode = (kc) },             { uk, 1 } }
+// output str, track n keys uk, print using fn
+#define MAGIC_STR_RULE(prev, str, uk, n, fn) { prev, { MAGIC_STRING, .send = (fn), .text = (str) }, { uk, n } }
+// run fn
+#define MAGIC_FUN_RULE(prev, fn)            { prev, { MAGIC_FUNC,   .function = (fn) }, { KC_NO, 0 } }
+
+static void magic_oneshot_shift(void) { set_oneshot_mods(MOD_BIT(KC_LSFT)); }
+
+static const magic_outputs_t magic_left_rules[] = {
+    // Left hand keys
+    MAGIC_KEY_RULE(KC_Z, KC_N),
+    MAGIC_KEY_RULE(KC_L, KC_R),
+    MAGIC_KEY_RULE(KC_D, KC_G),
+    MAGIC_KEY_RULE(KC_C, KC_S),
+    MAGIC_STR_RULE(KC_B, "ecause ", KC_SPC, 7, cs_send_string_allow_shift),
+
+    MAGIC_STR_RULE(KC_N, "'t ",     KC_SPC, 3, cs_send_string_punct),
+    MAGIC_STR_RULE(KC_R, "phism",   KC_M,   1, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_T, "ion",     KC_N,   3, cs_send_string_allow_shift),
+    MAGIC_KEY_RULE(KC_S, KC_C),
+    MAGIC_KEY_RULE(KC_G, KC_S),
+
+    MAGIC_KEY_RULE(KC_Q, KC_U),
+    MAGIC_KEY_RULE(KC_X, KC_C),
+    MAGIC_STR_RULE(KC_M, "ent",     KC_T,   3, cs_send_string_allow_shift),
+    MAGIC_KEY_RULE(KC_W, KC_S),
+    MAGIC_KEY_RULE(KC_V, KC_S),
+
+    // Right hand overrides
+    MAGIC_STR_RULE(KC_J, "ect",     KC_T,   3, cs_send_string_allow_shift),
+    MAGIC_KEY_RULE(KC_O, KC_E),
+    MAGIC_KEY_RULE(KC_U, KC_I),
+    MAGIC_KEY_RULE(KC_Y, KC_P),
+    MAGIC_STR_RULE(KC_H, "ere",     KC_E,   3, cs_send_string_allow_shift),
+    MAGIC_KEY_RULE(KC_E, KC_O),
+    MAGIC_STR_RULE(KC_I, "on",      KC_N,   2, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_A, "nd ",     KC_SPC, 3, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_K, "now ",    KC_SPC, 4, cs_send_string_allow_shift),
+    MAGIC_KEY_RULE(KC_P, KC_Y),
+
+    MAGIC_FUN_RULE(KC_NO,  magic_oneshot_shift),
+    MAGIC_FUN_RULE(KC_SPC, magic_oneshot_shift),
+    MAGIC_STR_RULE(KC_COMM, " and ", KC_SPC, 4, cs_send_string_allow_shift),
+    MAGIC_FUN_RULE(KC_DOT, start_sentence),
+    MAGIC_STR_RULE(KC_QUOT, "ve ",   KC_SPC, 3, cs_send_string_allow_shift),
+
+    MAGIC_KEY_RULE_AS(UNDO, LCTL(KC_Z), UNDO),
+    MAGIC_KEY_RULE_AS(REDO, LCTL(KC_Z), UNDO),
+};
+
+static const magic_outputs_t magic_right_rules[] = {
+    // Right hand keys
+    MAGIC_STR_RULE(KC_J, "ust",  KC_T,   3, cs_send_string_allow_shift),
+    MAGIC_KEY_RULE(KC_F, KC_Y),
+    MAGIC_KEY_RULE(KC_O, KC_O),
+    MAGIC_KEY_RULE(KC_U, KC_I),
+
+    MAGIC_KEY_RULE(KC_Y, KC_P),
+    MAGIC_KEY_RULE(KC_H, KC_Y),
+    MAGIC_KEY_RULE(KC_E, KC_E),
+    MAGIC_STR_RULE(KC_I, "ng ",  KC_SPC, 3, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_A, "ng ",  KC_SPC, 3, cs_send_string_allow_shift),
+
+    MAGIC_KEY_RULE(KC_K, KC_Y),
+    MAGIC_KEY_RULE(KC_P, KC_H),
+
+    // Left hand overrides
+    MAGIC_KEY_RULE(KC_T, KC_T),
+    MAGIC_STR_RULE(KC_X, "es",   KC_S,   2, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_V, "er",   KC_R,   2, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_W, "ith",  KC_H,   3, cs_send_string_allow_shift),
+
+    MAGIC_STR_RULE(KC_NO,  "the", KC_E,  3, cs_send_string_leading),
+    MAGIC_STR_RULE(KC_SPC, "the", KC_E,  3, cs_send_string_leading),
+    MAGIC_STR_RULE(KC_COMM, " but ",  KC_SPC, 4, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_DOT,  "com", KC_NO,  3, cs_send_string_allow_shift),
+    MAGIC_STR_RULE(KC_QUOT, "re ", KC_SPC, 3, cs_send_string_allow_shift),
+
+    MAGIC_KEY_RULE_AS(UNDO, LCTL(KC_Y), REDO),
+    MAGIC_KEY_RULE_AS(REDO, LCTL(KC_Y), REDO),
+};
+
+static const magic_table_t magic_left  = { magic_left_rules,  ARRAY_SIZE(magic_left_rules)  };
+static const magic_table_t magic_right = { magic_right_rules, ARRAY_SIZE(magic_right_rules) };
+
+static const magic_outputs_t *magic_find(const magic_table_t *table, uint16_t prev) {
+    for (size_t i = 0; i < table->len; i++) {
+        if (table->rules[i].prev == prev) {
+            return &table->rules[i];
+        }
+    }
+    return NULL;
+}
+
+static void magic_emit(const magic_output_t *out) {
+    switch (out->kind) {
+        case MAGIC_KEY:
+            if (out->keycode > 0xFF) { tap_code16(out->keycode); }
+            else                     { tap_code(out->keycode);   }
+            break;
+        case MAGIC_STRING: out->send(out->text); break;
+        case MAGIC_FUNC:   out->function();      break;
+    }
+}
+
+static void magic_update(const update_t *u) {
+    if (u->count == 0) { return; }
+    if (u->count == 1) { update_last_key(u->key); }
+    else               { update_last_keys(u->key, u->count); }
+}
+
+static void magic_tap(const magic_table_t *table) {
+    recent_key_state.dynamic = true;
+
+    if (get_highest_layer(layer_state) == _QWERTY) {
+        tap_code(get_last_key());
+        update_last_key(get_last_key());
+        return;
+    }
+
+    const uint16_t last_key = cs_map(get_last_key());
+    const magic_outputs_t *rule = magic_find(table, last_key);
+
+    if (rule) {
+        magic_emit(&rule->output);
+        magic_update(&rule->update);
+    } else {
+        if (is_alpha(last_key)) {
+            tap_code(last_key);
+        } else {
+            cs_tap_code16(last_key);
+        }
+        update_last_key(get_last_key());
+    }
+
+    if (is_last_key(KC_SPC)) {
+        if (misc_key_state.capsword_active) {
+            del_mods(MOD_BIT(KC_LSFT));
+        }
+        misc_key_state.capsword_active = false;
+    }
+
+    if (case_lock_state.active) {
+        case_lock_state.distance += recent_key_state.count;
+        dprintf("separator distance = %d\n", case_lock_state.distance);
+    }
+}
+
 static bool process_magic(uint16_t keycode, keyrecord_t* record) {
     if (keycode == CS_LT2) {
         if (!record->tap.count && record->event.pressed) {
@@ -3653,77 +3841,7 @@ static bool process_magic(uint16_t keycode, keyrecord_t* record) {
                 layer_lock_off(_EDIT);
                 return false;
             }
-            recent_key_state.dynamic = true;
-
-            if (get_highest_layer(layer_state) == _QWERTY) {
-                tap_code(get_last_key());
-                update_last_key(get_last_key());
-                return false;
-            }
-
-            const uint16_t last_key = cs_map(get_last_key());
-            switch (last_key) {
-                // Left hand keys
-                case KC_Z: tap_code(KC_N); update_last_key(KC_N); break;
-                case KC_L: tap_code(KC_R); update_last_key(KC_R); break;
-                case KC_D: tap_code(KC_G); update_last_key(KC_G); break;
-                case KC_C: tap_code(KC_S); update_last_key(KC_S); break;
-                case KC_B: cs_send_string_allow_shift(/*b*/"ecause "); update_last_keys(KC_SPC, 7); break;
-
-                case KC_N: cs_send_string_punct("'t "); update_last_keys(KC_SPC,3); break;
-                case KC_R: tap_code(KC_L); update_last_key(KC_L); break;
-                case KC_T: cs_send_string_allow_shift(/*t*/"ion"); update_last_keys(KC_N, 3); break;
-                case KC_S: tap_code(KC_C); update_last_key(KC_C); break;
-                case KC_G: tap_code(KC_S); update_last_key(KC_S); break;
-
-                case KC_Q: tap_code(KC_U); update_last_key(KC_U); break;
-                case KC_X: tap_code(KC_C); update_last_key(KC_C) ;break;
-                case KC_M: cs_send_string_allow_shift(/*m*/"ent"); update_last_keys(KC_T, 3); break;
-                case KC_W: tap_code(KC_S); update_last_key(KC_S); break;
-                case KC_V: tap_code(KC_S); update_last_key(KC_S); break;
-
-                // Right hand overrides
-                case KC_J: cs_send_string_allow_shift(/*j*/"ect"); update_last_keys(KC_T, 3); break;
-                case KC_O: tap_code(KC_E); update_last_key(KC_E); break;
-                case KC_U: tap_code(KC_I); update_last_key(KC_I); break;
-                case KC_Y: tap_code(KC_P); update_last_key(KC_P); break;
-                case KC_H: cs_send_string_allow_shift(/*h*/"ere"); update_last_keys(KC_E, 3); break;
-                case KC_E: tap_code(KC_O); update_last_key(KC_O); break;
-                case KC_I: cs_send_string_allow_shift(/*i*/"on"); update_last_keys(KC_N, 2); break;
-                case KC_A: cs_send_string_allow_shift(/*a*/"nd "); update_last_keys(KC_SPC, 3); break;
-                case KC_K: cs_send_string_allow_shift(/*k*/"now"); update_last_keys(KC_SPC, 4); break;
-                case KC_P: tap_code(KC_Y); update_last_key(KC_Y); break;
-
-                case KC_NO:
-                case KC_SPC: set_oneshot_mods(MOD_BIT(KC_LSFT)); break;
-                case KC_COMM: cs_send_string_allow_shift(" and "); update_last_keys(KC_SPC, 4); break;
-                case KC_DOT: start_sentence(); break;
-                case KC_QUOT: cs_send_string_allow_shift("ve "); update_last_keys(KC_SPC, 3); break;
-
-                case UNDO:
-                case REDO: tap_code16(LCTL(KC_Z)); update_last_key(UNDO); break;
-
-                default:
-                    if (is_alpha(last_key)) {
-                        tap_code(last_key);
-                    } else {
-                        cs_tap_code16(last_key);
-                    }
-                    update_last_key(get_last_key());
-                    break;
-            }
-
-            if (is_last_key(KC_SPC)) {
-                if (misc_key_state.capsword_active) {
-                    del_mods(MOD_BIT(KC_LSFT));
-                }
-                misc_key_state.capsword_active = false;
-            }
-
-            if (case_lock_state.active) {
-                case_lock_state.distance += recent_key_state.count;
-                dprintf("separator distance = %d\n", case_lock_state.distance);
-            }
+            magic_tap(&magic_left);
         }
         return false;
     }
@@ -3743,67 +3861,7 @@ static bool process_magic(uint16_t keycode, keyrecord_t* record) {
         }
 
         if (record->tap.count && record->event.pressed) {
-            recent_key_state.dynamic = true;
-
-            if (get_highest_layer(layer_state) == _QWERTY) {
-                tap_code(get_last_key());
-                update_last_key(get_last_key());
-                return false;
-            }
-
-            const uint16_t last_key = cs_map(get_last_key());
-            switch (last_key) {
-                // Right hand keys
-                case KC_J: cs_send_string_allow_shift(/*j*/"ust"); update_last_keys(KC_T, 3); break;
-                case KC_F: tap_code(KC_Y); update_last_key(KC_Y); break;
-                case KC_O: tap_code(KC_O); update_last_key(KC_O); break;
-                case KC_U: tap_code(KC_I); update_last_key(KC_I); break;
-
-                case KC_Y: tap_code(KC_P); update_last_key(KC_P); break;
-                case KC_H: tap_code(KC_Y); update_last_key(KC_Y); break;
-                case KC_E: tap_code(KC_E); update_last_key(KC_E); break;
-                case KC_I: cs_send_string_allow_shift(/*i*/"ng "); update_last_keys(KC_SPC, 3); break;
-                case KC_A: cs_send_string_allow_shift(/*a*/"ph"); update_last_keys(KC_H, 2); break;
-
-                case KC_K: tap_code(KC_Y); update_last_key(KC_Y); break;
-                case KC_P: tap_code(KC_H); update_last_key(KC_H); break;
-
-                // Left hand overrides
-                case KC_T: tap_code(KC_T); update_last_key(KC_T); break;
-                case KC_X: cs_send_string_allow_shift(/*x*/"es"); update_last_keys(KC_S, 2); break;
-                case KC_V: cs_send_string_allow_shift(/*v*/"er"); update_last_keys(KC_R, 2); break;
-                case KC_W: cs_send_string_allow_shift(/*w*/"ith"); update_last_keys(KC_H, 3); break;
-
-                case KC_NO:
-                case KC_SPC: cs_send_string_leading("the"); update_last_keys(KC_E,3); break;
-                case KC_COMM: cs_send_string_allow_shift(" but "); update_last_keys(KC_SPC, 4); break;
-                case KC_DOT: cs_send_string_allow_shift("com"); update_last_keys(KC_NO, 3); break;
-                case KC_QUOT: cs_send_string_allow_shift("re "); update_last_keys(KC_SPC, 3); break;
-
-                case UNDO:
-                case REDO: tap_code16(LCTL(KC_Y)); update_last_key(REDO); break;
-
-                default:
-                    if (is_alpha(last_key)) {
-                        tap_code(last_key);
-                    } else {
-                        cs_tap_code16(last_key);
-                    }
-                    update_last_key(get_last_key());
-                    break;
-            }
-
-            if (is_last_key(KC_SPC)) {
-                if (misc_key_state.capsword_active) {
-                    del_mods(MOD_BIT(KC_LSFT));
-                }
-                misc_key_state.capsword_active = false;
-            }
-
-            if (case_lock_state.active) {
-                case_lock_state.distance += recent_key_state.count;
-                dprintf("separator distance = %d\n", case_lock_state.distance);
-            }
+            magic_tap(&magic_right);
         }
         return false;
     }

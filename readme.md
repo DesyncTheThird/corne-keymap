@@ -51,8 +51,8 @@ Letters that are not commonly repeated (i.e. `I`, `U`, `A`) are overridden and i
 Left hand keys:
 |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Prev  | `Z` | `L` | `D` | `C` | `B`       | `N`  | `R` | `T`   | `S` | `G` | `Q` | `X` | `M`   | `W` | `V` |
-| Magic | `N` | `R` | `G` | `S` | `ECAUSE⎵` | `'T` | `L` | `ION` | `C` | `S` | `U` | `C` | `ENT` | `S` | `S` |
+| Prev  | `Z` | `L` | `D` | `C` | `B`       | `N`  | `R`     | `T`   | `S` | `G` | `Q` | `X` | `M`   | `W` | `V` |
+| Magic | `N` | `R` | `G` | `S` | `ECAUSE⎵` | `'T` | `PHISM` | `ION` | `C` | `S` | `U` | `C` | `ENT` | `S` | `S` |
 
 Right hand overrides:
 |     |     |     |     |     |     |     |     |     |     |     |
@@ -95,10 +95,10 @@ Other:
 All other symbol keys (including combos) are also repeated.
 
 > [!NOTE]
-> These outputs can be adjusted in the `process_magic` function.
+> These outputs can be adjusted in the `magic_outputs_t` tables.
 
 > [!NOTE]
-> In QWERTY and Basic modes, both dynamic keys are overridden to only have repeat functionality. This behaviour can also be changed in `process_magic`, though the default output tables as above will not make much sense for QWERTY layouts and will need to be manually optimised.
+> In QWERTY and Basic modes, both dynamic keys are overridden to only have repeat functionality. This behaviour can be changed in `magic_[left|right]_rules` tables, though the default output tables as above will not make much sense for QWERTY layouts and will need to be manually optimised.
 
 ---
 
